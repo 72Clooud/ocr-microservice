@@ -116,6 +116,33 @@ def _pdf_to_image(pdf_bytes: bytes, dpi: int = 300) -> bytes:
 
     return processed_image
 
+def _file_to_image(file_bytes: bytes) -> bytes:
+    if file_bytes.startswith(FileTypePrefixes.PDF_PREFIX.value):
+        return _pdf_to_image(file_bytes)
+    if file_bytes.startswith(FileTypePrefixes.PNG_PREFIX.value) or file_bytes.startswith(FileTypePrefixes.JPG_PREFIX.value):
+        return _preprocess_image(file_bytes)
+    raise ValueError("Incorrect file format")
+
+def _call_llm(llm_client: OpenAI, img: bytes) -> str:
+    base64_image = base64.b64encode(img).decode('utf-8')
+    image_url = f"data:image/jpeg;base64,{base64_image}"
+
+    response = llm_client.chat.completions.create(
+        model="glm-ocr",
+        response_format={"type": "json_object"},
+        temperature=0.0,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": image_url}},
+                    {"type": "text", "text": INVOICE_EXTRACTION_PROMPT}
+                ]
+            }
+        ]
+    )
+    return response.choices[0].message.content
+
 @celery_app.task(name="process_invoice", bind=True, max_retries=3)
 def process_invoice_task(self, task_id: int, file_path: str, webhook_url: str) -> bool:
     llm_client = get_llm_client()
@@ -132,32 +159,10 @@ def process_invoice_task(self, task_id: int, file_path: str, webhook_url: str) -
         logger.error(f"[{task_id}] Storage download error: {exc}")
         raise self.retry(exc=exc, countdown=60)
 
-    if file_bytes.startswith(FileTypePrefixes.PDF_PREFIX.value):
-        img = _pdf_to_image(file_bytes)
-    elif file_bytes.startswith(FileTypePrefixes.PNG_PREFIX.value) or file_bytes.startswith(FileTypePrefixes.JPG_PREFIX.value):
-        img = _preprocess_image(file_bytes)
-    else:
-        raise ValueError("Incorrect file format")
+    img = _file_to_image(file_bytes)
 
     try:
-        base64_image = base64.b64encode(img).decode('utf-8')
-        image_url = f"data:image/jpeg;base64,{base64_image}"
-        
-        response = llm_client.chat.completions.create(
-            model="glm-ocr",
-            response_format={"type": "json_object"},
-            temperature=0.0,
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": image_url}},
-                        {"type": "text", "text": INVOICE_EXTRACTION_PROMPT}
-                    ]
-                }
-            ]
-        )
-        extracted_data_str = response.choices[0].message.content
+        extracted_data_str = _call_llm(llm_client, img)
         logger.info(f"[{task_id}] Model processing completed.")
         logger.info(f"[{task_id}] Raw model output: {extracted_data_str!r}")
     except Exception as exc:
