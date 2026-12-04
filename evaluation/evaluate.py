@@ -16,15 +16,12 @@ from datetime import datetime
 from pathlib import Path
 
 from openai import OpenAI, OpenAIError
-from pydantic import ValidationError
-
 import metrics
 from config import settings
-from prompts import INVOICE_EXTRACTION_PROMPT
 from runpod.client import RunPodClient
 from runpod.constants import LLM_URL_TEMPLATE
-from schemas import InvoiceData
-from tasks import _call_llm, _clean_extracted_data, _file_to_image
+from tasks import _file_to_image
+from variants import VARIANTS, Variant
 
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 # A fixed shuffle mixes suppliers, templates and formats, so a --limit sample is still varied.
@@ -63,20 +60,22 @@ def check_pod(client: RunPodClient, pod_id: str) -> dict:
     return {"gpu": pod["gpu"]["id"], "cost_per_hr": float(pod["cost"])}
 
 
-def prepare_run_dir(run_dir: Path, config: dict) -> None:
+def prepare_run_dir(run_dir: Path, config: dict, prompt: str) -> None:
     config_path = run_dir / "config.json"
     if config_path.exists():
         previous = json.loads(config_path.read_text(encoding="utf-8"))
-        changed = [key for key in ("dataset", "prompt_sha256", "gpu") if previous[key] != config[key]]
+        changed = [key for key in ("dataset", "variant", "prompt_sha256", "gpu")
+                   if previous.get(key) != config[key]]
         if changed:
             sys.exit(f"Run '{run_dir.name}' was made with a different {', '.join(changed)}; use another --name.")
         print(f"Resuming run '{run_dir.name}'.")
         return
     run_dir.mkdir(parents=True)
     config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
+    (run_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
 
 
-def process_document(doc: dict, dataset_dir: Path, llm_client) -> dict:
+def process_document(doc: dict, dataset_dir: Path, llm_client, variant: Variant) -> dict:
     record = {"file": doc["file"], "ground_truth": doc["ground_truth"], "error_stage": None, "error": None,
               "t_preprocess": None, "t_inference": None, "raw_output": None, "prediction": None}
 
@@ -86,21 +85,23 @@ def process_document(doc: dict, dataset_dir: Path, llm_client) -> dict:
     record["t_preprocess"] = preprocessed - start
 
     try:
-        raw_output = _call_llm(llm_client, img)
+        raw_output = variant.call(llm_client, img)
     except OpenAIError as exc:
         record.update(error_stage="inference", error=str(exc))
         return record
     record.update(raw_output=raw_output, t_inference=time.perf_counter() - preprocessed)
 
     try:
-        record["prediction"] = InvoiceData.model_validate_json(_clean_extracted_data(raw_output)).model_dump()
-    except ValidationError as exc:
+        # The same InvoiceData the webhook sends to the Java backend.
+        record["prediction"] = variant.parse(raw_output).model_dump()
+    except ValueError as exc:  # invalid JSON or pydantic ValidationError
         record.update(error_stage="validation", error=str(exc))
     return record
 
 
 def evaluate(docs: list[dict], dataset_dir: Path, run_dir: Path, llm_client,
-             limit: int | None, max_cost_usd: float, cost_per_hr: float) -> None:
+             limit: int | None, max_cost_usd: float, cost_per_hr: float,
+             variant: Variant = VARIANTS["production"]) -> None:
     predictions_path = run_dir / "predictions.jsonl"
     finished = load_finished(predictions_path)
     pending = [doc for doc in docs if doc["file"] not in finished][:limit]
@@ -115,7 +116,7 @@ def evaluate(docs: list[dict], dataset_dir: Path, run_dir: Path, llm_client,
 
     warmup_image = _file_to_image((dataset_dir / pending[0]["file"]).read_bytes())
     for _ in range(WARMUP_REQUESTS):
-        _call_llm(llm_client, warmup_image)
+        variant.call(llm_client, warmup_image)
 
     durations, consecutive_errors = [], 0
     with open(predictions_path, "a", encoding="utf-8") as out:
@@ -123,7 +124,7 @@ def evaluate(docs: list[dict], dataset_dir: Path, run_dir: Path, llm_client,
             if cost() >= max_cost_usd:
                 print(f"\nBudget of {max_cost_usd}$ reached. Stopping.")
                 break
-            record = process_document(doc, dataset_dir, llm_client)
+            record = process_document(doc, dataset_dir, llm_client, variant)
             out.write(json.dumps(record, ensure_ascii=False) + "\n")
             out.flush()
             print(f"\r[{index}/{len(pending)}] {record['error_stage'] or 'ok'} | cost {cost():.3f}$",
@@ -154,10 +155,13 @@ def main():
     parser.add_argument("--limit", type=int, help="Process at most N documents in this session.")
     parser.add_argument("--max-cost-usd", type=float, default=3.0, help="Stop when this session costs more.")
     parser.add_argument("--keep-pod", action="store_true", help="Do not stop the pod at the end.")
+    parser.add_argument("--variant", choices=VARIANTS, default="production",
+                        help="Extraction variant from evaluation/variants.py (default: the production code).")
     args = parser.parse_args()
 
     dataset_dir = args.dataset.resolve()
     docs = load_dataset(dataset_dir)
+    variant = VARIANTS[args.variant]
     run_dir = RESULTS_DIR / args.name
     pod_client = RunPodClient(api_key=settings.RUNPOD_API_KEY)
     pod = check_pod(pod_client, args.pod_id)
@@ -166,15 +170,17 @@ def main():
         # Relative to the repository root, so the results can be recomputed on another machine.
         "dataset": args.dataset.as_posix(),
         "dataset_size": len(docs),
-        "prompt_sha256": hashlib.sha256(INVOICE_EXTRACTION_PROMPT.encode("utf-8")).hexdigest()[:12],
+        "variant": args.variant,
+        "prompt_sha256": hashlib.sha256(variant.prompt.encode("utf-8")).hexdigest()[:12],
         **pod,
         "created_at": datetime.now().isoformat(timespec="seconds"),
-    })
+    }, variant.prompt)
     llm_client = OpenAI(base_url=LLM_URL_TEMPLATE.format(pod_id=args.pod_id), api_key=settings.RUNPOD_API_KEY,
                         timeout=REQUEST_TIMEOUT_SECONDS, max_retries=0)
 
     try:
-        evaluate(docs, dataset_dir, run_dir, llm_client, args.limit, args.max_cost_usd, pod["cost_per_hr"])
+        evaluate(docs, dataset_dir, run_dir, llm_client, args.limit, args.max_cost_usd, pod["cost_per_hr"],
+                 variant)
     except KeyboardInterrupt:
         print("\nInterrupted. Finished documents are saved; run the same command again to resume.")
     finally:

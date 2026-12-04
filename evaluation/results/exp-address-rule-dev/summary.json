@@ -1,0 +1,313 @@
+{
+  "run": {
+    "name": "exp-address-rule-dev",
+    "dataset_size": 100,
+    "prompt_sha256": "f97ff96cccfc",
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "cost_per_hr": 2.19
+  },
+  "documents": {
+    "evaluated": 100,
+    "inference_errors": 0,
+    "json_valid": 1.0,
+    "ready_to_book": 0.78,
+    "fully_read": 0.75,
+    "critical_correct": 0.94,
+    "items_match": 0.99
+  },
+  "fields": {
+    "invoice_number": {
+      "correct": 95,
+      "wrong": 5,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.95,
+      "app_field": true
+    },
+    "iban": {
+      "correct": 68,
+      "wrong": 2,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 30,
+      "accuracy": 0.9714285714285714,
+      "app_field": false
+    },
+    "dates.issue_date": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": true
+    },
+    "dates.sale_date": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": false
+    },
+    "dates.due_date": {
+      "correct": 95,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 5,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": false
+    },
+    "seller.name": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": true
+    },
+    "seller.address": {
+      "correct": 91,
+      "wrong": 9,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.91,
+      "app_field": true
+    },
+    "seller.vat_id": {
+      "correct": 99,
+      "wrong": 1,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.99,
+      "app_field": true
+    },
+    "buyer.name": {
+      "correct": 95,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 5,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": false
+    },
+    "buyer.address": {
+      "correct": 85,
+      "wrong": 10,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 5,
+      "accuracy": 0.8947368421052632,
+      "app_field": false
+    },
+    "buyer.vat_id": {
+      "correct": 99,
+      "wrong": 0,
+      "missed": 1,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.99,
+      "app_field": false
+    },
+    "summary.total_net": {
+      "correct": 99,
+      "wrong": 1,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.99,
+      "app_field": true
+    },
+    "summary.total_vat": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": false
+    },
+    "summary.total_due": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": true
+    },
+    "summary.currency": {
+      "correct": 100,
+      "wrong": 0,
+      "missed": 0,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 1.0,
+      "app_field": true
+    },
+    "line_items.description": {
+      "correct": 195,
+      "wrong": 12,
+      "missed": 1,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.9375,
+      "app_field": true
+    },
+    "line_items.quantity": {
+      "correct": 202,
+      "wrong": 1,
+      "missed": 5,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.9711538461538461,
+      "app_field": true
+    },
+    "line_items.net_price": {
+      "correct": 187,
+      "wrong": 1,
+      "missed": 5,
+      "hallucinated": 15,
+      "skipped": 0,
+      "accuracy": 0.9689119170984456,
+      "app_field": true
+    },
+    "line_items.net_value": {
+      "correct": 187,
+      "wrong": 1,
+      "missed": 5,
+      "hallucinated": 15,
+      "skipped": 0,
+      "accuracy": 0.9689119170984456,
+      "app_field": true
+    },
+    "line_items.vat_rate": {
+      "correct": 203,
+      "wrong": 0,
+      "missed": 5,
+      "hallucinated": 0,
+      "skipped": 0,
+      "accuracy": 0.9759615384615384,
+      "app_field": true
+    },
+    "(wszystkie pola)": {
+      "correct": 2400,
+      "wrong": 43,
+      "missed": 22,
+      "hallucinated": 40,
+      "skipped": 35,
+      "accuracy": 0.973630831643002,
+      "app_field": null
+    }
+  },
+  "groups": {
+    "format": {
+      "jpg": {
+        "documents": 47,
+        "field_accuracy": 0.9666381522668948,
+        "ready_to_book": 0.851063829787234,
+        "critical_correct": 1.0
+      },
+      "pdf": {
+        "documents": 48,
+        "field_accuracy": 0.9832775919732442,
+        "ready_to_book": 0.7916666666666666,
+        "critical_correct": 0.9791666666666666
+      },
+      "receipt": {
+        "documents": 5,
+        "field_accuracy": 0.94,
+        "ready_to_book": 0.0,
+        "critical_correct": 0.0
+      }
+    },
+    "template": {
+      "invoice_template_compact_en.html": {
+        "documents": 31,
+        "field_accuracy": 0.9987129987129987,
+        "ready_to_book": 0.967741935483871,
+        "critical_correct": 1.0
+      },
+      "invoice_template_en.html": {
+        "documents": 32,
+        "field_accuracy": 0.96125,
+        "ready_to_book": 0.875,
+        "critical_correct": 1.0
+      },
+      "invoice_template_modern_en.html": {
+        "documents": 32,
+        "field_accuracy": 0.9657360406091371,
+        "ready_to_book": 0.625,
+        "critical_correct": 0.96875
+      },
+      "receipt_template.html": {
+        "documents": 5,
+        "field_accuracy": 0.94,
+        "ready_to_book": 0.0,
+        "critical_correct": 0.0
+      }
+    },
+    "augmentation": {
+      "apply_blur": {
+        "documents": 12,
+        "field_accuracy": 0.954248366013072,
+        "ready_to_book": 0.6666666666666666,
+        "critical_correct": 0.8333333333333334
+      },
+      "apply_brightness_contrast": {
+        "documents": 26,
+        "field_accuracy": 0.9403453689167975,
+        "ready_to_book": 0.6923076923076923,
+        "critical_correct": 0.8461538461538461
+      },
+      "apply_grayscale": {
+        "documents": 17,
+        "field_accuracy": 0.979746835443038,
+        "ready_to_book": 0.7058823529411765,
+        "critical_correct": 0.8235294117647058
+      },
+      "apply_noise": {
+        "documents": 32,
+        "field_accuracy": 0.9884615384615385,
+        "ready_to_book": 0.8125,
+        "critical_correct": 0.84375
+      },
+      "apply_rotation": {
+        "documents": 39,
+        "field_accuracy": 0.9594594594594594,
+        "ready_to_book": 0.7692307692307693,
+        "critical_correct": 0.9487179487179487
+      }
+    }
+  },
+  "speed": {
+    "seconds": {
+      "preprocess": {
+        "mean": 0.42346180999999433,
+        "50%": 0.379496250000102,
+        "95%": 0.7186865250003394,
+        "max": 0.8025708999998642
+      },
+      "inference": {
+        "mean": 1.6913696310000024,
+        "50%": 1.7071978999999828,
+        "95%": 2.068325009999853,
+        "max": 2.2538548000002265
+      },
+      "total": {
+        "mean": 2.1148314409999966,
+        "50%": 2.10283000000004,
+        "95%": 2.6679095000001096,
+        "max": 2.932840099999794
+      }
+    },
+    "documents_per_hour": 1702.2633247299095,
+    "usd_per_1000_documents": 1.2865224599416647
+  }
+}

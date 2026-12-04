@@ -1,0 +1,10 @@
+{
+  "name": "exp-address-rule-dev",
+  "dataset": "../invoices_generator/output_dev",
+  "dataset_size": 100,
+  "variant": "address-rule",
+  "prompt_sha256": "f97ff96cccfc",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "cost_per_hr": 2.19,
+  "created_at": "2026-12-04T19:01:10"
+}
