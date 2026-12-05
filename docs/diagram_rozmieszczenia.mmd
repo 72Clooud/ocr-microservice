@@ -1,0 +1,76 @@
+flowchart BT
+    subgraph SERVER["«device»<br/>Serwer aplikacji"]
+        subgraph DOCKER["«execution environment»<br/>Docker Engine"]
+            subgraph APP["docker-compose: invoice-system"]
+                subgraph NGINX["«container»<br/>nginx :4200"]
+                    STATIC["«artifact»<br/>Pliki statyczne Angular"]
+                end
+                subgraph JAVA["«container»<br/>Temurin JRE 21 :8081"]
+                    JAR["«artifact»<br/>api.jar (Spring Boot)"]
+                end
+                subgraph PG["«container»<br/>PostgreSQL 17 :5432"]
+                    DB[("«artifact»<br/>Baza invoice-system")]
+                end
+            end
+            subgraph OCR["docker-compose: ocr-microservice"]
+                subgraph PYAPI["«container»<br/>Python 3.11 / Uvicorn :8000"]
+                    FASTAPI["«artifact»<br/>Mikroserwis OCR (FastAPI)"]
+                end
+                subgraph PYWORKER["«container»<br/>Python 3.11 / Celery"]
+                    WORKER["«artifact»<br/>Proces roboczy Celery"]
+                end
+                subgraph REDISC["«container»<br/>Redis 7 :6379"]
+                    QUEUE[("«artifact»<br/>Kolejka zadań, ID poda")]
+                end
+                subgraph MINIOC["«container»<br/>MinIO :9000"]
+                    BUCKETS[("«artifact»<br/>Buckety: invoices, reports")]
+                end
+            end
+        end
+    end
+
+    subgraph PC["«device»<br/>Komputer użytkownika"]
+        subgraph BROWSER["«execution environment»<br/>Przeglądarka internetowa"]
+            SPA["«artifact»<br/>Aplikacja Angular (SPA)"]
+        end
+    end
+
+    subgraph CLOUD["«device»<br/>Chmura RunPod"]
+        RUNPODAPI["«execution environment»<br/>RunPod REST API"]
+        subgraph POD["«device»<br/>Pod z GPU NVIDIA"]
+            subgraph LLAMA["«container»<br/>llama.cpp (CUDA) :8080"]
+                MODEL["«artifact»<br/>GLM-OCR Q8_0 (GGUF)<br/>+ adapter wizyjny mmproj<br/>(wolumen sieciowy /workspace)"]
+            end
+        end
+    end
+
+    SPA ---|"HTTP :4200 - pobranie aplikacji"| STATIC
+    SPA ---|"REST + JWT :8081"| JAR
+    SPA ---|"REST :8000 - status poda, raporty"| FASTAPI
+    SPA ---|"HTTP :9000 - pobranie raportu"| BUCKETS
+
+    JAR ---|"JDBC :5432"| DB
+    JAR ---|"S3 API :9000 - skany faktur"| BUCKETS
+    JAR ---|"REST :8000 - zlecenie odczytu"| FASTAPI
+
+    FASTAPI ---|"Redis :6379 - dodanie zadania, ID poda"| QUEUE
+    FASTAPI ---|"SQL :5432 - dane do raportów"| DB
+    FASTAPI ---|"S3 API :9000 - zapis raportu"| BUCKETS
+
+    WORKER ---|"Redis :6379 - pobranie zadania, ID poda"| QUEUE
+    WORKER ---|"S3 API :9000 - pobranie skanu"| BUCKETS
+    WORKER ---|"REST :8081 - webhook z wynikiem"| JAR
+
+    MODEL ---|"HTTPS, API zgodne z OpenAI - odczyt faktury"| WORKER
+    RUNPODAPI ---|"HTTPS - start / stop poda"| FASTAPI
+    RUNPODAPI ---|"HTTPS - odnalezienie poda"| WORKER
+    POD -.-|"tworzy, uruchamia, zatrzymuje"| RUNPODAPI
+
+    classDef artifact fill:#ffffff,stroke:#222222,color:#000000
+    classDef node fill:#e6e6e6,stroke:#222222,color:#000000
+    classDef env fill:#f2f2f2,stroke:#555555,color:#000000
+    classDef container fill:#fafafa,stroke:#555555,color:#000000,stroke-dasharray:4 3
+    class SPA,STATIC,JAR,DB,FASTAPI,WORKER,QUEUE,BUCKETS,MODEL,RUNPODAPI artifact
+    class PC,SERVER,CLOUD,POD node
+    class BROWSER,DOCKER,APP,OCR env
+    class NGINX,JAVA,PG,PYAPI,PYWORKER,REDISC,MINIOC,LLAMA container
