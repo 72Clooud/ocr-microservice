@@ -1,0 +1,45 @@
+请按下列JSON格式输出图中信息:
+{
+    "invoice_number": "",
+    "iban": "",
+    "dates": {
+        "issue_date": "",
+        "sale_date": "",
+        "due_date": ""
+    },
+    "seller": {
+        "name": "",
+        "address": {
+            "street": "",
+            "postal_code": "",
+            "city": "",
+            "country": ""
+        },
+        "vat_id": ""
+    },
+    "buyer": {
+        "name": "",
+        "address": {
+            "street": "",
+            "postal_code": "",
+            "city": "",
+            "country": ""
+        },
+        "vat_id": ""
+    },
+    "line_items": [
+        {
+            "description": "",
+            "quantity": "",
+            "net_price": "",
+            "net_value": "",
+            "vat_rate": ""
+        }
+    ],
+    "summary": {
+        "total_net": "",
+        "total_vat": "",
+        "total_due": "",
+        "currency": ""
+    }
+}

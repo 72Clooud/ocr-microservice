@@ -1,0 +1,10 @@
+{
+  "name": "exp-production-dev",
+  "dataset": "../invoices_generator/output_dev",
+  "dataset_size": 100,
+  "variant": "production",
+  "prompt_sha256": "c0a4e4f29154",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "cost_per_hr": 2.19,
+  "created_at": "2026-12-04T18:38:13"
+}
