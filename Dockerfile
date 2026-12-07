@@ -5,6 +5,8 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
 WORKDIR /app
 
 ENV PYTHONPATH=/app/src
+# keeps "uv run" from installing the dev dependency group at container start
+ENV UV_NO_DEV=1
 
 COPY pyproject.toml uv.lock ./
 

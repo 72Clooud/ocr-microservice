@@ -8,6 +8,7 @@ from .client import RunPodClient
 from .exceptions import (
     RunPodError,
     RunPodAPIError,
+    RunPodConfigError,
     InsufficientGPUCapacityError,
 )
 from .constants import (
@@ -35,7 +36,7 @@ class RunPodService:
         self.network_volume_path = network_volume_path or settings.RUNPOD_NETWORK_VOLUME_PATH
 
         if not self.api_key:
-            raise ValueError("RUNPOD_API_KEY is not configured in environment or settings.")
+            raise RunPodConfigError("RUNPOD_API_KEY is not configured in environment or settings.")
 
         self.client = client or RunPodClient(api_key=self.api_key)
         self._redis = redis_client

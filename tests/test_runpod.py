@@ -167,3 +167,13 @@ def test_stop_pod_when_running():
     assert result["status"] == "EXITED"
     client_mock.stop_pod.assert_called_once_with("pod-123")
 
+
+
+def test_service_without_api_key_raises_config_error(monkeypatch):
+    from runpod import RunPodConfigError
+    import runpod.service
+
+    monkeypatch.setattr(runpod.service.settings, "RUNPOD_API_KEY", None)
+
+    with pytest.raises(RunPodConfigError):
+        RunPodService(redis_client=MagicMock())

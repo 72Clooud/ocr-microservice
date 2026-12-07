@@ -18,9 +18,6 @@ class Settings(BaseSettings):
     POSTGRES_PORT: str = "5432"
     POSTGRES_DB: str = "invoice-system"
 
-    AZURE_STORAGE_CONNECTION_STRING: str | None = None
-    AZURE_CONTAINER_NAME: str | None = None
-    
     REDIS_PASSWORD: str
     REDIS_HOST: str = "redis"
     REDIS_PORT: str = "6379"
