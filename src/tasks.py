@@ -2,8 +2,6 @@ import logging
 import requests
 import io
 import base64
-import boto3
-from azure.storage.blob import BlobServiceClient
 import re
 import pypdfium2 as pdfium 
 
@@ -13,8 +11,9 @@ from celery.schedules import crontab
 from openai import OpenAI
 
 from config import settings
-from dependencies import get_runpod_service
+from dependencies import get_runpod_service, get_s3_client
 from prompts import INVOICE_EXTRACTION_PROMPT
+from runpod import RunPodError
 from schemas import (
     InvoiceData, WebhookSuccessPayload, FileTypePrefixes
 )
@@ -22,35 +21,18 @@ from schemas import (
 logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
-if settings.MINIO_INTERNAL_ENDPOINT and settings.MINIO_ROOT_USER:
-    s3_client = boto3.client(
-        "s3",
-        endpoint_url=settings.MINIO_INTERNAL_ENDPOINT,
-        aws_access_key_id=settings.MINIO_ROOT_USER,
-        aws_secret_access_key=settings.MINIO_ROOT_PASSWORD,
-    )
-else:
-    s3_client = None
-
-if settings.AZURE_STORAGE_CONNECTION_STRING:
-    blob_service_client = BlobServiceClient.from_connection_string(settings.AZURE_STORAGE_CONNECTION_STRING)
-else:
-    blob_service_client = None
+LOCAL_LLM_URL = "http://llama-server:8080/v1"
 
 def get_llm_client() -> OpenAI:
-    try:
-        run_pod_service = get_runpod_service()
-        llm_url = run_pod_service.model_base_url
-        if llm_url:
-            llm_client = OpenAI(base_url=llm_url, api_key=settings.RUNPOD_API_KEY)
-        else:
-            # local testing
-            llm_client = OpenAI(base_url="http://llama-server:8080/v1", api_key="sk-no-key-required")
-        return llm_client
-    except Exception as e:
-        raise ValueError(f'Erorr: {e}')
+    if not settings.RUNPOD_API_KEY:
+        # local testing without RunPod
+        return OpenAI(base_url=LOCAL_LLM_URL, api_key="sk-no-key-required")
+    llm_url = get_runpod_service().model_base_url
+    if not llm_url:
+        raise RunPodError("No RunPod pod is available to process the invoice.")
+    return OpenAI(base_url=llm_url, api_key=settings.RUNPOD_API_KEY)
 
-celery_app = Celery('ocr_worker', broker=settings.CELERY_BROKER_URL)
+celery_app = Celery('ocr_worker', broker=settings.CELERY_BROKER_URL, include=["scheduler"])
 celery_app.conf.update(
     worker_concurrency=1,
     worker_prefetch_multiplier=1,
@@ -145,16 +127,9 @@ def _call_llm(llm_client: OpenAI, img: bytes) -> str:
 
 @celery_app.task(name="process_invoice", bind=True, max_retries=3)
 def process_invoice_task(self, task_id: int, file_path: str, webhook_url: str) -> bool:
-    llm_client = get_llm_client()
     try:
-        if blob_service_client and settings.AZURE_CONTAINER_NAME:
-            blob_client = blob_service_client.get_blob_client(container=settings.AZURE_CONTAINER_NAME, blob=file_path)
-            file_bytes = blob_client.download_blob().readall()
-        elif s3_client and settings.BUCKET_NAME:
-            file_obj = s3_client.get_object(Bucket=settings.BUCKET_NAME, Key=file_path)
-            file_bytes = file_obj['Body'].read()
-        else:
-            raise ValueError("There is no configuration for Blob Storage and Minio")
+        file_obj = get_s3_client().get_object(Bucket=settings.BUCKET_NAME, Key=file_path)
+        file_bytes = file_obj['Body'].read()
     except Exception as exc:
         logger.error(f"[{task_id}] Storage download error: {exc}")
         raise self.retry(exc=exc, countdown=60)
@@ -162,7 +137,8 @@ def process_invoice_task(self, task_id: int, file_path: str, webhook_url: str) -
     img = _file_to_image(file_bytes)
 
     try:
-        extracted_data_str = _call_llm(llm_client, img)
+        # inside the retried block: the pod may still be starting or being recreated
+        extracted_data_str = _call_llm(get_llm_client(), img)
         logger.info(f"[{task_id}] Model processing completed.")
         logger.info(f"[{task_id}] Raw model output: {extracted_data_str!r}")
     except Exception as exc:

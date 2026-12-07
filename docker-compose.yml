@@ -24,6 +24,19 @@ services:
       minio:
         condition: service_started
 
+  # Starts and stops the RunPod pod on weekdays (7:00-20:00); paid GPU time,
+  # so enabled explicitly: docker compose --profile scheduler up
+  beat:
+    build: .
+    profiles:
+      - scheduler
+    command: ["uv", "run", "celery", "-A", "tasks.celery_app", "beat", "--loglevel=info"]
+    env_file:
+      - .env
+    depends_on:
+      redis:
+        condition: service_started
+
   minio:
     image: minio/minio:RELEASE.2024-11-07T00-52-20Z
     ports:

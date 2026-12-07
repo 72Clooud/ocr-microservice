@@ -5,9 +5,14 @@ import pytest
 import requests
 from celery.exceptions import Retry
 
+from runpod import RunPodConfigError, RunPodError
+from scheduler import scheduled_pod_start, scheduled_pod_stop
 from tasks import (
+    LOCAL_LLM_URL,
     _clean_extracted_data,
     _send_webhook,
+    celery_app,
+    get_llm_client,
     process_invoice_task,
 )
 
@@ -63,20 +68,17 @@ def _generate_test_image(width: int, height: int) -> bytes:
     return buf.getvalue()
 
 
-@patch("tasks.blob_service_client")
+@patch("tasks.get_s3_client")
 @patch("tasks.get_llm_client")
 @patch("tasks.requests.post")
 @patch("tasks.settings")
-def test_process_invoice_task_success(mock_settings, mock_post, mock_get_llm_client, mock_blob_client):
+def test_process_invoice_task_success(mock_settings, mock_post, mock_get_llm_client, mock_get_s3_client):
     # Setup: Settings
-    mock_settings.AZURE_CONTAINER_NAME = "test-container"
-    mock_settings.AZURE_STORAGE_CONNECTION_STRING = "mock"
+    mock_settings.BUCKET_NAME = "test-bucket"
     
-    # Setup: Azure returns a large image to test resizing logic
+    # Setup: MinIO returns a large image to test resizing logic
     large_image_bytes = _generate_test_image(2000, 1000)
-    mock_blob_instance = MagicMock()
-    mock_blob_instance.download_blob.return_value.readall.return_value = large_image_bytes
-    mock_blob_client.get_blob_client.return_value = mock_blob_instance
+    mock_get_s3_client.return_value.get_object.return_value = {"Body": io.BytesIO(large_image_bytes)}
 
     # Setup: OpenAI returns a simulated model response containing JSON
     mock_choice = MagicMock()
@@ -104,8 +106,8 @@ def test_process_invoice_task_success(mock_settings, mock_post, mock_get_llm_cli
 
     assert result is True
 
-    # Verify Azure call
-    mock_blob_client.get_blob_client.assert_called_once_with(container="test-container", blob="path/to/invoice.jpg")
+    # Verify MinIO call
+    mock_get_s3_client.return_value.get_object.assert_called_once_with(Bucket="test-bucket", Key="path/to/invoice.jpg")
 
     # Verify LLM chat parameters
     mock_llm_client.chat.completions.create.assert_called_once()
@@ -125,17 +127,16 @@ def test_process_invoice_task_success(mock_settings, mock_post, mock_get_llm_cli
     assert sent_payload["data"]["seller"]["name"] == "ACME Corp"
 
 
-@patch("tasks.blob_service_client")
+@patch("tasks.get_s3_client")
 @patch("tasks.get_llm_client")
 @patch("tasks.process_invoice_task.retry")
 @patch("tasks.settings")
-def test_process_invoice_task_storage_failure(mock_settings, mock_retry, mock_get_llm_client, mock_blob_client):
-    mock_settings.AZURE_CONTAINER_NAME = "test-container"
-    mock_settings.AZURE_STORAGE_CONNECTION_STRING = "mock"
+def test_process_invoice_task_storage_failure(mock_settings, mock_retry, mock_get_llm_client, mock_get_s3_client):
+    mock_settings.BUCKET_NAME = "test-bucket"
 
-    # Setup: Azure throws an exception
+    # Setup: MinIO throws an exception
     exc = Exception("Storage offline")
-    mock_blob_client.get_blob_client.side_effect = exc
+    mock_get_s3_client.return_value.get_object.side_effect = exc
     mock_retry.side_effect = Retry()
 
     with pytest.raises(Retry):
@@ -144,18 +145,15 @@ def test_process_invoice_task_storage_failure(mock_settings, mock_retry, mock_ge
     mock_retry.assert_called_once_with(exc=exc, countdown=60)
 
 
-@patch("tasks.blob_service_client")
+@patch("tasks.get_s3_client")
 @patch("tasks.get_llm_client")
 @patch("tasks.process_invoice_task.retry")
 @patch("tasks.settings")
-def test_process_invoice_task_llm_failure(mock_settings, mock_retry, mock_get_llm_client, mock_blob_client):
-    mock_settings.AZURE_CONTAINER_NAME = "test-container"
-    mock_settings.AZURE_STORAGE_CONNECTION_STRING = "mock"
+def test_process_invoice_task_llm_failure(mock_settings, mock_retry, mock_get_llm_client, mock_get_s3_client):
+    mock_settings.BUCKET_NAME = "test-bucket"
     
     image_bytes = _generate_test_image(100, 100)
-    mock_blob_instance = MagicMock()
-    mock_blob_instance.download_blob.return_value.readall.return_value = image_bytes
-    mock_blob_client.get_blob_client.return_value = mock_blob_instance
+    mock_get_s3_client.return_value.get_object.return_value = {"Body": io.BytesIO(image_bytes)}
 
     # Setup: LLM client throws an exception
     exc = Exception("LLM client connection refused")
@@ -168,3 +166,67 @@ def test_process_invoice_task_llm_failure(mock_settings, mock_retry, mock_get_ll
         process_invoice_task("task-uuid-3", "path/to/invoice.jpg", "http://webhook")
 
     mock_retry.assert_called_once_with(exc=exc, countdown=60)
+
+
+def test_scheduled_pod_tasks_are_registered():
+    celery_app.loader.import_default_modules()
+    assert {"scheduled_pod_start", "scheduled_pod_stop"} <= set(celery_app.tasks)
+    for entry in celery_app.conf.beat_schedule.values():
+        assert entry["task"] in celery_app.tasks
+
+
+@patch("tasks.get_runpod_service")
+@patch("tasks.settings")
+def test_get_llm_client_uses_local_server_without_runpod_key(mock_settings, mock_get_runpod_service):
+    mock_settings.RUNPOD_API_KEY = None
+
+    client = get_llm_client()
+
+    assert str(client.base_url).startswith(LOCAL_LLM_URL)
+    mock_get_runpod_service.assert_not_called()
+
+
+@patch("tasks.get_runpod_service")
+@patch("tasks.settings")
+def test_get_llm_client_uses_pod_url(mock_settings, mock_get_runpod_service):
+    mock_settings.RUNPOD_API_KEY = "key"
+    mock_get_runpod_service.return_value.model_base_url = "https://pod-1-8080.proxy.runpod.net/v1"
+
+    client = get_llm_client()
+
+    assert str(client.base_url).startswith("https://pod-1-8080.proxy.runpod.net/v1")
+
+
+@patch("tasks.get_runpod_service")
+@patch("tasks.settings")
+def test_get_llm_client_raises_without_pod(mock_settings, mock_get_runpod_service):
+    mock_settings.RUNPOD_API_KEY = "key"
+    mock_get_runpod_service.return_value.model_base_url = None
+
+    with pytest.raises(RunPodError):
+        get_llm_client()
+
+
+@patch("tasks.get_s3_client")
+@patch("tasks.get_llm_client")
+@patch("tasks.process_invoice_task.retry")
+@patch("tasks.settings")
+def test_process_invoice_task_retries_when_pod_unavailable(mock_settings, mock_retry, mock_get_llm_client, mock_get_s3_client):
+    mock_settings.BUCKET_NAME = "test-bucket"
+    mock_get_s3_client.return_value.get_object.return_value = {"Body": io.BytesIO(_generate_test_image(100, 100))}
+    exc = RunPodError("No RunPod pod is available to process the invoice.")
+    mock_get_llm_client.side_effect = exc
+    mock_retry.side_effect = Retry()
+
+    with pytest.raises(Retry):
+        process_invoice_task("task-uuid-4", "path/to/invoice.jpg", "http://webhook")
+
+    mock_retry.assert_called_once_with(exc=exc, countdown=60)
+
+
+@pytest.mark.parametrize("task", [scheduled_pod_start, scheduled_pod_stop])
+@patch("scheduler.get_runpod_service")
+def test_scheduled_pod_tasks_handle_missing_api_key(mock_get_runpod_service, task):
+    mock_get_runpod_service.side_effect = RunPodConfigError("RUNPOD_API_KEY is not configured in environment or settings.")
+
+    task()  # logged, not raised

@@ -50,7 +50,6 @@ Linie nie mają grotów - w UML ścieżka komunikacji jest asocjacją, a kierune
 
 ## Pominięte celowo
 
-- **Celery beat** - harmonogram start/stop poda jest zdefiniowany w kodzie, ale docker-compose uruchamia
-  tylko proces roboczy (`worker`), więc harmonogram nie działa.
-- **Elementy opcjonalne** - lokalny `llama-server` (tryb testowy na własnym GPU), Azure Blob Storage
-  (alternatywa dla MinIO) i kontener `minio-seed` (dane demonstracyjne).
+- **Elementy opcjonalne** - Celery beat (harmonogram start/stop poda w dni robocze, profil `scheduler`,
+  włączany jawnie, bo uruchamia płatny GPU), lokalny `llama-server` (tryb testowy na własnym GPU, używany,
+  gdy nie ustawiono klucza RunPod) i kontener `minio-seed` (dane demonstracyjne, profil `demo`).

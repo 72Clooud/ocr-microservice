@@ -3,6 +3,7 @@ from .service import RunPodService
 from .exceptions import (
     RunPodError,
     RunPodAPIError,
+    RunPodConfigError,
     InsufficientGPUCapacityError,
 )
 
@@ -11,5 +12,6 @@ __all__ = [
     "RunPodService",
     "RunPodError",
     "RunPodAPIError",
+    "RunPodConfigError",
     "InsufficientGPUCapacityError",
 ]
