@@ -24,11 +24,11 @@ Linie nie mają grotów - w UML ścieżka komunikacji jest asocjacją, a kierune
 |---|---|---|---|
 | Przeglądarka | nginx | HTTP :4200 | pobranie aplikacji (nginx nie przekierowuje zapytań) |
 | Przeglądarka | Spring Boot | REST + JWT :8081 | logowanie, faktury, obieg dokumentów (token dokleja interceptor) |
-| Przeglądarka | FastAPI | REST :8000 | status i sterowanie podem (panel administratora), raporty |
+| Przeglądarka | FastAPI | REST + JWT :8000 | status i sterowanie podem (rola ADMIN), raporty (token wydany przez Spring Boot) |
 | Przeglądarka | MinIO | HTTP :9000 | pobranie wygenerowanego raportu XLSX |
 | Spring Boot | PostgreSQL | JDBC :5432 | dane aplikacji |
 | Spring Boot | MinIO | S3 API :9000 | zapis i odczyt skanów faktur (bucket `invoices`) |
-| Spring Boot | FastAPI | REST :8000 | zlecenie odczytu faktury |
+| Spring Boot | FastAPI | REST + klucz API :8000 | zlecenie odczytu faktury (nagłówek `X-API-Key`) |
 | FastAPI | Redis | :6379 | dodanie zadania do kolejki Celery, ID poda |
 | FastAPI | PostgreSQL | SQL :5432 | dane do raportów |
 | FastAPI | MinIO | S3 API :9000 | zapis raportu (bucket `reports`) |
@@ -37,7 +37,7 @@ Linie nie mają grotów - w UML ścieżka komunikacji jest asocjacją, a kierune
 | Worker | MinIO | S3 API :9000 | pobranie skanu faktury |
 | Worker | model na podzie | HTTPS (API zgodne z OpenAI, proxy RunPod) | odczyt danych z faktury |
 | Worker | RunPod API | HTTPS | odnalezienie poda, gdy jego ID nie ma w Redisie |
-| Worker | Spring Boot | REST :8081 | webhook z odczytanymi danymi |
+| Worker | Spring Boot | REST + klucz API :8081 | webhook z odczytanymi danymi (nagłówek `X-API-Key`) |
 | RunPod API | pod | - | tworzenie, uruchamianie, zatrzymywanie poda |
 
 ## Przepływ odczytu faktury

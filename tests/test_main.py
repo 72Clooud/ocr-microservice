@@ -2,7 +2,11 @@ from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
 from main import app
+from auth import require_admin
+from config import settings
 from dependencies import get_runpod_service
+
+API_KEY_HEADER = {"X-API-Key": settings.OCR_API_KEY}
 
 
 def test_process_invoice_success():
@@ -15,7 +19,7 @@ def test_process_invoice_success():
     }
     
     with patch("routers.invoices.process_invoice_task.delay") as mock_delay:
-        response = client.post("/api/v1/process_invoice", json=payload)
+        response = client.post("/api/v1/process_invoice", json=payload, headers=API_KEY_HEADER)
         
         # Verify Celery delay was called with the correct parameters
         mock_delay.assert_called_once_with(
@@ -41,7 +45,7 @@ def test_process_invoice_missing_fields():
     }
     
     with patch("routers.invoices.process_invoice_task.delay") as mock_delay:
-        response = client.post("/api/v1/process_invoice", json=payload)
+        response = client.post("/api/v1/process_invoice", json=payload, headers=API_KEY_HEADER)
         mock_delay.assert_not_called()
         
     assert response.status_code == 422
@@ -62,6 +66,7 @@ def test_get_pod_status_unconfigured():
         "uptime_seconds": None,
     }
     app.dependency_overrides[get_runpod_service] = lambda: mock_service
+    app.dependency_overrides[require_admin] = lambda: None
 
     try:
         response = client.get("/api/v1/pod/status")
@@ -97,6 +102,7 @@ def test_get_pod_status_running():
         "uptime_seconds": 120,
     }
     app.dependency_overrides[get_runpod_service] = lambda: mock_service
+    app.dependency_overrides[require_admin] = lambda: None
 
     try:
         response = client.get("/api/v1/pod/status")
@@ -123,6 +129,7 @@ def test_start_pod_endpoint():
         "status": "RUNNING",
     }
     app.dependency_overrides[get_runpod_service] = lambda: mock_service
+    app.dependency_overrides[require_admin] = lambda: None
 
     try:
         response = client.post("/api/v1/pod/start")
@@ -144,6 +151,7 @@ def test_stop_pod_endpoint():
         "status": "EXITED",
     }
     app.dependency_overrides[get_runpod_service] = lambda: mock_service
+    app.dependency_overrides[require_admin] = lambda: None
 
     try:
         response = client.post("/api/v1/pod/stop")
