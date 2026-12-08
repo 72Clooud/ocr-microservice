@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     REDIS_PORT: str = "6379"
     REDIS_SSL: bool = False
 
+    JWT_SECRET_KEY: str
+    OCR_API_KEY: str
+    CORS_ORIGINS: list[str] = ["http://localhost:4200", "http://127.0.0.1:4200"]
+
     RUNPOD_API_KEY: str | None = None
     RUNPOD_TEMPLATE_ID: str | None = None
     RUNPOD_NETWORK_VOLUME_ID: str | None = None

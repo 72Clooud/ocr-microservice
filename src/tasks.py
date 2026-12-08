@@ -66,7 +66,7 @@ def _clean_extracted_data(extracted_data_str: str) -> str:
 
 def _send_webhook(url: str, payload_dict: dict, task_id: str) -> None:
     try:
-        resp = requests.post(url, json=payload_dict, timeout=10)
+        resp = requests.post(url, json=payload_dict, headers={"X-API-Key": settings.OCR_API_KEY}, timeout=10)
         resp.raise_for_status()
         logger.info(f"[{task_id}] Successfully completed. Webhook sent")
     except Exception as exc:

@@ -1,11 +1,12 @@
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from auth import verify_api_key
 from schemas import InvoiceTaskRequest, InvoiceTaskResponse
 from tasks import process_invoice_task
 
-router = APIRouter(prefix='/api/v1', tags=['Invoice'])
+router = APIRouter(prefix='/api/v1', tags=['Invoice'], dependencies=[Depends(verify_api_key)])
 
 logging.basicConfig(
     level=logging.INFO,

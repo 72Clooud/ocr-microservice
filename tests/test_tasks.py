@@ -5,6 +5,7 @@ import pytest
 import requests
 from celery.exceptions import Retry
 
+from config import settings
 from runpod import RunPodConfigError, RunPodError
 from scheduler import scheduled_pod_start, scheduled_pod_stop
 from tasks import (
@@ -49,7 +50,7 @@ def test_send_webhook_success(mock_post):
     _send_webhook("http://example.com/webhook", payload, "test-task")
 
     mock_post.assert_called_once_with(
-        "http://example.com/webhook", json=payload, timeout=10
+        "http://example.com/webhook", json=payload, headers={"X-API-Key": settings.OCR_API_KEY}, timeout=10
     )
 
 
