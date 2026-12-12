@@ -151,8 +151,9 @@ def process_invoice_task(self, task_id: int, file_path: str, webhook_url: str) -
     try:
         parsed_data = InvoiceData.model_validate_json(cleaned_str)
     except Exception as exc:
+        # not retried: with temperature 0 the model would return the same response again
         logger.error(f"[{task_id}] Pydantic validation error: {exc}. Raw response: {extracted_data_str!r}")
-        raise self.retry(exc=exc, countdown=60)
+        raise
     
     payload_model = WebhookSuccessPayload(task_id=task_id, data=parsed_data)
 
