@@ -46,12 +46,12 @@ flowchart BT
 
     SPA ---|"HTTP :4200 - pobranie aplikacji"| STATIC
     SPA ---|"REST + JWT :8081"| JAR
-    SPA ---|"REST :8000 - status poda, raporty"| FASTAPI
+    SPA ---|"REST + JWT :8000 - status poda, raporty"| FASTAPI
     SPA ---|"HTTP :9000 - pobranie raportu"| BUCKETS
 
     JAR ---|"JDBC :5432"| DB
     JAR ---|"S3 API :9000 - skany faktur"| BUCKETS
-    JAR ---|"REST :8000 - zlecenie odczytu"| FASTAPI
+    JAR ---|"REST + klucz API :8000 - zlecenie odczytu"| FASTAPI
 
     FASTAPI ---|"Redis :6379 - dodanie zadania, ID poda"| QUEUE
     FASTAPI ---|"SQL :5432 - dane do raportów"| DB
@@ -59,7 +59,7 @@ flowchart BT
 
     WORKER ---|"Redis :6379 - pobranie zadania, ID poda"| QUEUE
     WORKER ---|"S3 API :9000 - pobranie skanu"| BUCKETS
-    WORKER ---|"REST :8081 - webhook z wynikiem"| JAR
+    WORKER ---|"REST + klucz API :8081 - webhook z wynikiem"| JAR
 
     MODEL ---|"HTTPS, API zgodne z OpenAI - odczyt faktury"| WORKER
     RUNPODAPI ---|"HTTPS - start / stop poda"| FASTAPI
