@@ -5,7 +5,7 @@ import base64
 import re
 import pypdfium2 as pdfium 
 
-from PIL import Image
+from PIL import Image, ImageOps
 from celery import Celery
 from celery.schedules import crontab
 from openai import OpenAI
@@ -73,7 +73,8 @@ def _send_webhook(url: str, payload_dict: dict, task_id: str) -> None:
         logger.error(f"[{task_id}] Error sending webhook: {exc}")
 
 def _preprocess_image(image_bytes: bytes, max_size: int = 1344) -> bytes:
-    img = Image.open(io.BytesIO(image_bytes))
+    # phone photos store their rotation in EXIF; apply it so the model gets an upright page
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes)))
     if img.mode != "RGB":
         img = img.convert("RGB")
     if img.width > max_size or img.height > max_size:

@@ -11,6 +11,7 @@ from scheduler import scheduled_pod_start, scheduled_pod_stop
 from tasks import (
     LOCAL_LLM_URL,
     _clean_extracted_data,
+    _preprocess_image,
     _send_webhook,
     celery_app,
     get_llm_client,
@@ -231,3 +232,16 @@ def test_scheduled_pod_tasks_handle_missing_api_key(mock_get_runpod_service, tas
     mock_get_runpod_service.side_effect = RunPodConfigError("RUNPOD_API_KEY is not configured in environment or settings.")
 
     task()  # logged, not raised
+
+
+def test_preprocess_image_applies_exif_orientation():
+    # landscape pixels with EXIF orientation 6 (rotate 90°) = portrait photo taken with a phone
+    img = Image.new("RGB", (400, 200), color="white")
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif)
+
+    result = Image.open(io.BytesIO(_preprocess_image(buf.getvalue())))
+
+    assert result.size == (200, 400)
