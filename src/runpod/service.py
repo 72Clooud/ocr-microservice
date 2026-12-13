@@ -193,6 +193,8 @@ class RunPodService:
             "name": DEFAULT_POD_NAME,
             "templateId": self.template_id,
             "cloud": "SECURE",
+            # llama-server requires this key on every request except /health
+            "env": {"LLAMA_API_KEY": settings.LLM_API_KEY},
         }
         if self.network_volume_id:
             base_payload["mounts"] = {

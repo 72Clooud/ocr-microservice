@@ -245,3 +245,15 @@ def test_preprocess_image_applies_exif_orientation():
     result = Image.open(io.BytesIO(_preprocess_image(buf.getvalue())))
 
     assert result.size == (200, 400)
+
+
+@patch("tasks.get_runpod_service")
+@patch("tasks.settings")
+def test_get_llm_client_uses_llm_api_key_not_runpod_key(mock_settings, mock_get_runpod_service):
+    mock_settings.RUNPOD_API_KEY = "runpod-account-key"
+    mock_settings.LLM_API_KEY = "llm-secret"
+    mock_get_runpod_service.return_value.model_base_url = "https://pod-1-8080.proxy.runpod.net/v1"
+
+    client = get_llm_client()
+
+    assert client.api_key == "llm-secret"

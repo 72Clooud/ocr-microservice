@@ -26,11 +26,11 @@ LOCAL_LLM_URL = "http://llama-server:8080/v1"
 def get_llm_client() -> OpenAI:
     if not settings.RUNPOD_API_KEY:
         # local testing without RunPod
-        return OpenAI(base_url=LOCAL_LLM_URL, api_key="sk-no-key-required")
+        return OpenAI(base_url=LOCAL_LLM_URL, api_key=settings.LLM_API_KEY)
     llm_url = get_runpod_service().model_base_url
     if not llm_url:
         raise RunPodError("No RunPod pod is available to process the invoice.")
-    return OpenAI(base_url=llm_url, api_key=settings.RUNPOD_API_KEY)
+    return OpenAI(base_url=llm_url, api_key=settings.LLM_API_KEY)
 
 celery_app = Celery('ocr_worker', broker=settings.CELERY_BROKER_URL, include=["scheduler"])
 celery_app.conf.update(
