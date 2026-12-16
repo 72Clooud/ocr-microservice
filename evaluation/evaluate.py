@@ -175,7 +175,7 @@ def main():
         **pod,
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }, variant.prompt)
-    llm_client = OpenAI(base_url=LLM_URL_TEMPLATE.format(pod_id=args.pod_id), api_key=settings.RUNPOD_API_KEY,
+    llm_client = OpenAI(base_url=LLM_URL_TEMPLATE.format(pod_id=args.pod_id), api_key=settings.LLM_API_KEY,
                         timeout=REQUEST_TIMEOUT_SECONDS, max_retries=0)
 
     try:

@@ -177,3 +177,28 @@ def test_service_without_api_key_raises_config_error(monkeypatch):
 
     with pytest.raises(RunPodConfigError):
         RunPodService(redis_client=MagicMock())
+
+
+def test_create_budget_pod_passes_llm_api_key(monkeypatch):
+    from runpod import service as service_module
+    monkeypatch.setattr(service_module.settings, "LLM_API_KEY", "llm-secret")
+
+    client_mock = MagicMock()
+    client_mock.get_available_gpus.return_value = [
+        {"id": "NVIDIA L4", "manufacturer": "NVIDIA", "secure": True, "price": {"secure": 0.69},
+         "dataCenters": [{"id": "EU-1", "availability": "HIGH"}]},
+    ]
+    client_mock.get_network_volume.return_value = {"dataCenter": "EU-1"}
+    client_mock.create_pod.return_value = {"id": "pod-new"}
+
+    service = RunPodService(
+        redis_client=MagicMock(),
+        api_key="test-key",
+        template_id="tpl-1",
+        network_volume_id="vol-1",
+        client=client_mock,
+    )
+    service.create_budget_pod()
+
+    payload = client_mock.create_pod.call_args.args[0]
+    assert payload["env"] == {"LLAMA_API_KEY": "llm-secret"}

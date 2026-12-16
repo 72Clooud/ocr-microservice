@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     JWT_SECRET_KEY: str
     OCR_API_KEY: str
+    LLM_API_KEY: str
     CORS_ORIGINS: list[str] = ["http://localhost:4200", "http://127.0.0.1:4200"]
 
     RUNPOD_API_KEY: str | None = None
