@@ -245,3 +245,22 @@ def test_preprocess_image_applies_exif_orientation():
     result = Image.open(io.BytesIO(_preprocess_image(buf.getvalue())))
 
     assert result.size == (200, 400)
+
+
+@patch("tasks.get_s3_client")
+@patch("tasks.get_llm_client")
+@patch("tasks.process_invoice_task.retry")
+@patch("tasks.requests.post")
+@patch("tasks.settings")
+def test_process_invoice_task_does_not_retry_invalid_model_output(mock_settings, mock_post, mock_retry, mock_get_llm_client, mock_get_s3_client):
+    mock_settings.BUCKET_NAME = "test-bucket"
+    mock_get_s3_client.return_value.get_object.return_value = {"Body": io.BytesIO(_generate_test_image(100, 100))}
+    mock_choice = MagicMock()
+    mock_choice.message.content = '{"line_items": "not a list"}'
+    mock_get_llm_client.return_value.chat.completions.create.return_value.choices = [mock_choice]
+
+    with pytest.raises(Exception):
+        process_invoice_task("task-uuid-5", "path/to/invoice.jpg", "http://webhook")
+
+    mock_retry.assert_not_called()
+    mock_post.assert_not_called()
