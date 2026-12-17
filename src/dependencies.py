@@ -2,6 +2,7 @@ from functools import lru_cache
 from typing import Any
 
 import boto3
+from botocore.config import Config
 import redis
 from sqlalchemy import Engine, create_engine
 
@@ -36,4 +37,18 @@ def get_s3_client() -> Any:
         endpoint_url=settings.MINIO_INTERNAL_ENDPOINT,
         aws_access_key_id=settings.MINIO_ROOT_USER,
         aws_secret_access_key=settings.MINIO_ROOT_PASSWORD,
+    )
+
+
+@lru_cache
+def get_s3_presign_client() -> Any:
+    if not settings.MINIO_EXTERNAL_URL or not settings.MINIO_ROOT_USER:
+        return None
+    return boto3.client(
+        "s3",
+        endpoint_url=settings.MINIO_EXTERNAL_URL,
+        aws_access_key_id=settings.MINIO_ROOT_USER,
+        aws_secret_access_key=settings.MINIO_ROOT_PASSWORD,
+        region_name="us-east-1",
+        config=Config(signature_version="s3v4"),
     )

@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     MINIO_EXTERNAL_URL: str | None = None
     BUCKET_NAME: str | None = None
     REPORTS_BUCKET_NAME: str = "reports"
+    REPORT_URL_EXPIRES_SECONDS: int = 300
 
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str
