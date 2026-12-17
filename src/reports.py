@@ -130,6 +130,7 @@ def _format_worksheet(ws: Any) -> None:
 def generate_invoices_report(
     engine: Engine,
     s3_client: Any,
+    presign_client: Any = None,
     bucket: Optional[str] = None,
     issue_date_from: Optional[date] = None,
     issue_date_to: Optional[date] = None,
@@ -243,8 +244,13 @@ def generate_invoices_report(
     logger.info(f"[Reports] Report '{filename}' ({len(df)} rows) uploaded to MinIO at '{bucket_name}/{file_path}'")
 
     download_url = None
-    if settings.MINIO_EXTERNAL_URL:
-        download_url = f"{settings.MINIO_EXTERNAL_URL.rstrip('/')}/{bucket_name}/{file_path}"
+    if presign_client is not None:
+        # the bucket stays private; the browser gets a link valid only for a short time
+        download_url = presign_client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket_name, "Key": file_path},
+            ExpiresIn=settings.REPORT_URL_EXPIRES_SECONDS,
+        )
 
     return {
         "file_path": file_path,

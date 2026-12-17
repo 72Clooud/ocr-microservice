@@ -11,12 +11,13 @@ from config import settings
 from dependencies import get_db_engine
 
 ADMIN_ROLE = "ADMIN"
+EMPLOYEE_ROLE = "EMPLOYEE"
 
 bearer_scheme = HTTPBearer(auto_error=False)
 api_key_scheme = APIKeyHeader(name="X-API-Key", auto_error=False)
 
-_ROLE_QUERY = text("""
-    SELECT r.name
+_USER_QUERY = text("""
+    SELECT u.user_id, r.name
     FROM users u JOIN roles r ON r.role_id = u.role_id
     WHERE u.email = :email AND u.is_active AND u.deleted_on IS NULL
 """)
@@ -26,6 +27,7 @@ _ROLE_QUERY = text("""
 class CurrentUser:
     email: str
     role: str
+    user_id: int
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -53,10 +55,10 @@ def get_current_user(
         raise _unauthorized("Invalid or expired token")
 
     with engine.connect() as conn:
-        role = conn.execute(_ROLE_QUERY, {"email": payload["sub"]}).scalar_one_or_none()
-    if role is None:
+        row = conn.execute(_USER_QUERY, {"email": payload["sub"]}).one_or_none()
+    if row is None:
         raise _unauthorized("User not found or inactive")
-    return CurrentUser(email=payload["sub"], role=role)
+    return CurrentUser(email=payload["sub"], role=row.name, user_id=row.user_id)
 
 
 def require_admin(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:

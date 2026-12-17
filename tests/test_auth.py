@@ -1,5 +1,6 @@
 import base64
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import jwt
@@ -7,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from config import settings
-from dependencies import get_db_engine, get_runpod_service, get_s3_client
+from dependencies import get_db_engine, get_runpod_service, get_s3_client, get_s3_presign_client
 from main import app
 
 client = TestClient(app)
@@ -28,7 +29,9 @@ def user_role():
     role = MagicMock(value="ADMIN")
     engine = MagicMock()
     conn = engine.connect.return_value.__enter__.return_value
-    conn.execute.side_effect = lambda *args, **kwargs: MagicMock(scalar_one_or_none=lambda: role.value)
+    conn.execute.side_effect = lambda *args, **kwargs: MagicMock(
+        one_or_none=lambda: SimpleNamespace(user_id=7, name=role.value) if role.value else None
+    )
     app.dependency_overrides[get_db_engine] = lambda: engine
     app.dependency_overrides[get_runpod_service] = lambda: MagicMock(
         get_status=lambda: {"configured": False, "health_ready": False}
@@ -91,6 +94,26 @@ def test_process_invoice_requires_api_key(headers):
         response = client.post("/api/v1/process_invoice", json=payload, headers=headers)
     assert response.status_code == 401
     mock_delay.assert_not_called()
+
+
+@pytest.mark.parametrize("role, sent, expected", [
+    ("EMPLOYEE", None, 7),
+    ("EMPLOYEE", 99, 7),
+    ("ACCOUNTANT", None, None),
+    ("MANAGER", 99, 99),
+])
+@patch("routers.reports.generate_invoices_report")
+def test_report_scope_of_employee_comes_from_token(mock_report, user_role, role, sent, expected):
+    user_role.value = role
+    app.dependency_overrides[get_s3_client] = lambda: MagicMock()
+    app.dependency_overrides[get_s3_presign_client] = lambda: None
+    mock_report.return_value = {
+        "file_path": "invoices/r.xlsx", "bucket": "reports", "filename": "r.xlsx",
+        "download_url": None, "rows_count": 0, "generated_at": "2026-12-17T10:00:00",
+    }
+    response = client.post("/api/v1/reports/invoices", json={"uploaded_by": sent}, headers=_bearer(_token()))
+    assert response.status_code == 200
+    assert mock_report.call_args.kwargs["uploaded_by"] == expected
 
 
 def test_get_report_endpoint_removed(user_role):
