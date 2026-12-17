@@ -1,8 +1,9 @@
 import copy
+import json
 
 import pytest
 
-from metrics import classify, evaluate_document
+from metrics import classify, compute, evaluate_document
 
 EXPECTED = {
     "invoice_number": "61/09/2026",
@@ -76,3 +77,33 @@ def test_no_prediction():
     rows, items_match = evaluate_document(EXPECTED, None)
     assert not items_match
     assert {row["status"] for row in rows} == {"missed", "skipped"}
+
+
+def test_document_rates_separate_field_sets_and_receipts(tmp_path):
+    no_quote, no_country, no_quantity = (copy.deepcopy(EXPECTED) for _ in range(3))
+    no_quote["line_items"][0]["description"] = "CloudRepo"
+    no_country["seller"]["address"] = "42 Domaniewska St, 02-672 Warsaw"
+    no_quantity["line_items"][0]["quantity"] = None
+    predictions = [("invoice", copy.deepcopy(EXPECTED)), ("invoice", no_quote), ("invoice", no_country),
+                   ("receipt", no_quantity)]
+    records = []
+    for index, (template, prediction) in enumerate(predictions):
+        (tmp_path / f"{index}.json").write_text(json.dumps({
+            "file": f"{index}.jpg", "template": template, "expected": EXPECTED,
+            "distortions": {"augmentations": ["apply_noise", "apply_blur"]}}), encoding="utf-8")
+        records.append({"file": f"{index}.jpg", "ground_truth": f"{index}.json", "error_stage": None,
+                        "t_preprocess": 1, "t_inference": 2, "prediction": prediction})
+    (tmp_path / "predictions.jsonl").write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
+    (tmp_path / "config.json").write_text(json.dumps({
+        "name": "run", "dataset": str(tmp_path), "dataset_size": 4, "prompt_sha256": "x", "gpu": "L4",
+        "cost_per_hr": 1}), encoding="utf-8")
+
+    summary = compute(tmp_path)
+
+    invoices, everything = summary["documents"]["invoices"], summary["documents"]["all"]
+    assert (invoices["evaluated"], everything["evaluated"]) == (3, 4)
+    assert invoices["accounting"] == 1
+    assert invoices["accounting_descriptions"] == invoices["accounting_seller"] == pytest.approx(2 / 3)
+    assert everything["accounting"] == 0.75
+    assert summary["fields"]["line_items.quantity"]["accuracy"] == 1  # the receipt is not counted
+    assert summary["groups"]["augmentation_count"][2]["documents"] == 3
