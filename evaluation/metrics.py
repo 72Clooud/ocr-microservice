@@ -17,7 +17,7 @@ import pandas as pd
 # Path in the InvoiceData schema -> (comparison kind, stored by the backend).
 FIELDS = {
     "invoice_number": ("text", True),
-    "iban": ("iban", False),
+    "iban": ("iban", True),
     "dates.issue_date": ("text", True),
     "dates.sale_date": ("text", False),
     "dates.due_date": ("text", False),
@@ -39,10 +39,22 @@ ITEM_FIELDS = {
     "net_value": "amount",
     "vat_rate": "amount",
 }
-CRITICAL_FIELDS = ["invoice_number", "seller.vat_id", "dates.issue_date", "summary.total_due"]
+ACCOUNTING_FIELDS = [
+    "invoice_number", "dates.issue_date", "seller.vat_id",
+    "summary.total_net", "summary.total_vat", "summary.total_due", "summary.currency",
+    "line_items.quantity", "line_items.net_price", "line_items.net_value", "line_items.vat_rate",
+]
+# A document passes when every field of the set is read without a mistake.
+FIELD_SETS = {
+    "accounting": ACCOUNTING_FIELDS,
+    "accounting_descriptions": ACCOUNTING_FIELDS + ["line_items.description"],
+    # The backend needs these only for the first invoice of a supplier, later it finds them by the VAT ID.
+    "accounting_seller": ACCOUNTING_FIELDS + ["seller.name", "seller.address", "iban"],
+}
 FIELD_ORDER = list(FIELDS) + [f"line_items.{name}" for name in ITEM_FIELDS]
 STATUSES = ["correct", "wrong", "missed", "hallucinated", "skipped"]
-GROUPS = {"format": "Format dokumentu", "template": "Szablon", "augmentation": "Zniekształcenie (JPG)"}
+GROUPS = {"format": "Format dokumentu", "template": "Szablon", "augmentation": "Zniekształcenie (faktury JPG)",
+          "augmentation_count": "Liczba zniekształceń (faktury JPG)"}
 
 
 def is_empty(value) -> bool:
@@ -105,9 +117,21 @@ def group_table(docs: pd.DataFrame, column: str) -> pd.DataFrame:
     return pd.DataFrame({
         "documents": grouped.size(),
         "field_accuracy": grouped.fields_correct.sum() / grouped.fields_evaluated.sum(),
-        "ready_to_book": grouped.ready_to_book.mean(),
-        "critical_correct": grouped.critical_correct.mean(),
+        **{name: grouped[name].mean() for name in FIELD_SETS},
     })
+
+
+def count_statuses(fields: pd.DataFrame) -> pd.DataFrame:
+    counts = pd.crosstab(fields.field, fields.status).reindex(index=FIELD_ORDER, columns=STATUSES, fill_value=0)
+    counts.loc["(wszystkie pola)"] = counts.sum()
+    counts["accuracy"] = counts.correct / (counts.correct + counts.wrong + counts.missed)
+    counts["app_field"] = [FIELDS.get(f, (None, True))[1] for f in FIELD_ORDER] + [None]
+    return counts
+
+
+def document_rates(docs: pd.DataFrame) -> dict:
+    return {"evaluated": len(docs), **docs[["json_valid", *FIELD_SETS, "fully_read", "items_match"]]
+            .astype(float).mean().to_dict()}
 
 
 def compute(run_dir: Path) -> dict:
@@ -121,13 +145,15 @@ def compute(run_dir: Path) -> dict:
         ground_truth = json.loads((dataset_dir / record["ground_truth"]).read_text(encoding="utf-8"))
         rows, items_match = evaluate_document(ground_truth["expected"], record["prediction"])
         field_rows += [{"file": record["file"], **row} for row in rows]
-        distortions = ground_truth["distortions"]
+        is_receipt = ground_truth["template"].startswith("receipt")
+        distortions = None if is_receipt else ground_truth["distortions"]
         doc_rows.append({
             "file": record["file"],
-            "format": "receipt" if ground_truth["template"].startswith("receipt")
-            else Path(ground_truth["file"]).suffix.lstrip("."),
+            "is_receipt": is_receipt,
+            "format": "receipt" if is_receipt else Path(ground_truth["file"]).suffix.lstrip("."),
             "template": ground_truth["template"],
             "augmentation": (distortions["augmentations"] or ["none"]) if distortions else [],
+            "augmentation_count": len(distortions["augmentations"]) if distortions else None,
             "items_match": items_match,
             "json_valid": record["error_stage"] is None,
             **{key: record[key] for key in ("error_stage", "t_preprocess", "t_inference")},
@@ -138,15 +164,14 @@ def compute(run_dir: Path) -> dict:
     fields["ok"] = fields.status.isin(["correct", "skipped"])
     by_file = fields.groupby("file")
     docs["fully_read"] = by_file.ok.all()
-    docs["ready_to_book"] = fields[fields.app_field].groupby("file").ok.all()
-    docs["critical_correct"] = (fields[fields.field.isin(CRITICAL_FIELDS)].status == "correct").groupby(fields.file).all()
+    for name, field_set in FIELD_SETS.items():
+        docs[name] = fields[fields.field.isin(field_set)].groupby("file").ok.all()
     docs["fields_correct"] = (fields.status == "correct").groupby(fields.file).sum()
     docs["fields_evaluated"] = fields.status.isin(["correct", "wrong", "missed"]).groupby(fields.file).sum()
 
-    counts = pd.crosstab(fields.field, fields.status).reindex(index=FIELD_ORDER, columns=STATUSES, fill_value=0)
-    counts.loc["(wszystkie pola)"] = counts.sum()
-    counts["accuracy"] = counts.correct / (counts.correct + counts.wrong + counts.missed)
-    counts["app_field"] = [FIELDS.get(f, (None, True))[1] for f in FIELD_ORDER] + [None]
+    # Receipts have a different layout and only gross prices, so invoices are also reported separately.
+    invoices = docs[~docs.is_receipt]
+    counts = count_statuses(fields[fields.file.isin(invoices.index)])
 
     timed = docs[docs.t_inference.notna() & (docs.error_stage != "inference")]
     seconds = pd.DataFrame({
@@ -157,13 +182,10 @@ def compute(run_dir: Path) -> dict:
     mean_total = seconds.total.mean()
 
     summary = {
-        "run": {key: config[key] for key in ("name", "dataset_size", "prompt_sha256", "gpu", "cost_per_hr")},
-        "documents": {
-            "evaluated": len(docs),
-            "inference_errors": int((docs.error_stage == "inference").sum()),
-            **docs[["json_valid", "ready_to_book", "fully_read", "critical_correct", "items_match"]]
-            .astype(float).mean().to_dict(),
-        },
+        "run": {key: config[key] for key in ("name", "dataset_size", "prompt_sha256", "gpu", "cost_per_hr")}
+        | {"server_build": config.get("server_build")},
+        "inference_errors": int((docs.error_stage == "inference").sum()),
+        "documents": {"invoices": document_rates(invoices), "all": document_rates(docs)},
         "fields": counts.to_dict("index"),
         "groups": {column: group_table(docs, column).to_dict("index") for column in GROUPS},
         "speed": {
@@ -186,14 +208,16 @@ def pct(value) -> str:
 
 def render_markdown(summary: dict, counts: pd.DataFrame, docs: pd.DataFrame) -> str:
     run, documents, speed = summary["run"], summary["documents"], summary["speed"]
-    document_table = pd.Series({
-        "Poprawny JSON za pierwszym razem": pct(documents["json_valid"]),
-        "Gotowe do zaksięgowania (pola zapisywane przez aplikację bez poprawek)": pct(documents["ready_to_book"]),
-        "Pełny odczyt (wszystkie pola bez poprawek)": pct(documents["fully_read"]),
-        "Poprawne pola krytyczne (numer, NIP sprzedawcy, data wystawienia, brutto)": pct(documents["critical_correct"]),
-        "Zgodna liczba pozycji": pct(documents["items_match"]),
-        "Błędy wywołania modelu": documents["inference_errors"],
-    }, name="Wynik")
+    document_table = pd.DataFrame({
+        f"{title} ({documents[key]['evaluated']})": {
+            "Poprawny JSON": pct(documents[key]["json_valid"]),
+            "Zgodna liczba pozycji": pct(documents[key]["items_match"]),
+            "Dane księgowe": pct(documents[key]["accounting"]),
+            "Dane księgowe i opisy pozycji": pct(documents[key]["accounting_descriptions"]),
+            "Dane księgowe i dane dostawcy": pct(documents[key]["accounting_seller"]),
+            "Wszystkie pola": pct(documents[key]["fully_read"]),
+        } for key, title in (("invoices", "Faktury"), ("all", "Wszystkie dokumenty"))
+    })
 
     field_table = counts.rename(columns={"correct": "Poprawne", "wrong": "Błędne", "missed": "Pominięte",
                                          "hallucinated": "Zmyślone"})
@@ -205,15 +229,17 @@ def render_markdown(summary: dict, counts: pd.DataFrame, docs: pd.DataFrame) -> 
     sections = [
         f"# Wyniki ewaluacji: {run['name']}\n\n"
         f"GPU: {run['gpu']} ({run['cost_per_hr']} $/h), zbiór: {run['dataset_size']} dokumentów, "
-        f"ocenionych: {documents['evaluated']}, prompt: `{run['prompt_sha256']}`",
-        "## Dokumenty\n\n" + document_table.to_markdown(),
-        "## Pola\n\n" + field_table.to_markdown(),
+        f"ocenionych: {documents['all']['evaluated']}, prompt: `{run['prompt_sha256']}`, "
+        f"llama.cpp: {run['server_build'] or '-'}, błędy wywołania modelu: {summary['inference_errors']}",
+        "## Dokumenty odczytane bez błędu\n\n" + document_table.to_markdown(),
+        "## Pola (faktury)\n\n" + field_table.to_markdown(),
     ]
     for column, title in GROUPS.items():
         table = group_table(docs, column)
-        for metric in ("field_accuracy", "ready_to_book", "critical_correct"):
+        for metric in ("field_accuracy", *FIELD_SETS):
             table[metric] = table[metric].map(pct)
-        table.columns = ["Dokumenty", "Trafność pól", "Gotowe do zaksięgowania", "Pola krytyczne"]
+        table.columns = ["Dokumenty", "Trafność pól", "Dane księgowe", "Księgowe i opisy",
+                         "Księgowe i dostawcy"]
         table.index.name = "Grupa"
         sections.append(f"## {title}\n\n" + table.to_markdown())
 
@@ -229,14 +255,18 @@ def render_markdown(summary: dict, counts: pd.DataFrame, docs: pd.DataFrame) -> 
     return "\n\n".join(sections) + "\n"
 
 
+def describe(summary: dict, run_dir: Path) -> str:
+    return (f"Invoices with correct accounting data: {pct(summary['documents']['invoices']['accounting'])}, "
+            f"field accuracy: {pct(summary['fields']['(wszystkie pola)']['accuracy'])}. "
+            f"Results: {run_dir / 'summary.md'}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Compute OCR evaluation metrics for a run directory.")
     parser.add_argument("run_dir", type=Path)
     args = parser.parse_args()
     summary = compute(args.run_dir)
-    print(f"Ready to book: {pct(summary['documents']['ready_to_book'])}, "
-          f"field accuracy: {pct(summary['fields']['(wszystkie pola)']['accuracy'])}. "
-          f"Results: {args.run_dir / 'summary.md'}")
+    print(describe(summary, args.run_dir))
 
 
 if __name__ == "__main__":

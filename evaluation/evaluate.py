@@ -15,6 +15,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import requests
 from openai import OpenAI, OpenAIError
 import metrics
 from config import settings
@@ -60,11 +61,19 @@ def check_pod(client: RunPodClient, pod_id: str) -> dict:
     return {"gpu": pod["gpu"]["id"], "cost_per_hr": float(pod["cost"])}
 
 
+def get_server_build(base_url: str, api_key: str) -> str:
+    """The llama.cpp build the pod really runs, so the results can be tied to one server version."""
+    response = requests.get(f"{base_url.removesuffix('/v1')}/props",
+                            headers={"Authorization": f"Bearer {api_key}"}, timeout=10)
+    response.raise_for_status()
+    return response.json()["build_info"]
+
+
 def prepare_run_dir(run_dir: Path, config: dict, prompt: str) -> None:
     config_path = run_dir / "config.json"
     if config_path.exists():
         previous = json.loads(config_path.read_text(encoding="utf-8"))
-        changed = [key for key in ("dataset", "variant", "prompt_sha256", "gpu")
+        changed = [key for key in ("dataset", "variant", "prompt_sha256", "gpu", "server_build")
                    if previous.get(key) != config[key]]
         if changed:
             sys.exit(f"Run '{run_dir.name}' was made with a different {', '.join(changed)}; use another --name.")
@@ -165,6 +174,7 @@ def main():
     run_dir = RESULTS_DIR / args.name
     pod_client = RunPodClient(api_key=settings.RUNPOD_API_KEY)
     pod = check_pod(pod_client, args.pod_id)
+    llm_url = LLM_URL_TEMPLATE.format(pod_id=args.pod_id)
     prepare_run_dir(run_dir, {
         "name": args.name,
         # Relative to the repository root, so the results can be recomputed on another machine.
@@ -173,9 +183,10 @@ def main():
         "variant": args.variant,
         "prompt_sha256": hashlib.sha256(variant.prompt.encode("utf-8")).hexdigest()[:12],
         **pod,
+        "server_build": get_server_build(llm_url, settings.LLM_API_KEY),
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }, variant.prompt)
-    llm_client = OpenAI(base_url=LLM_URL_TEMPLATE.format(pod_id=args.pod_id), api_key=settings.LLM_API_KEY,
+    llm_client = OpenAI(base_url=llm_url, api_key=settings.LLM_API_KEY,
                         timeout=REQUEST_TIMEOUT_SECONDS, max_retries=0)
 
     try:
@@ -192,9 +203,7 @@ def main():
 
     if (run_dir / "predictions.jsonl").exists():
         summary = metrics.compute(run_dir)
-        print(f"Ready to book: {metrics.pct(summary['documents']['ready_to_book'])}, "
-              f"field accuracy: {metrics.pct(summary['fields']['(wszystkie pola)']['accuracy'])}. "
-              f"Results: {run_dir / 'summary.md'}")
+        print(metrics.describe(summary, run_dir))
 
 
 if __name__ == "__main__":
