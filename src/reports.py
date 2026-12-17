@@ -1,7 +1,7 @@
 import io
 import logging
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Optional
 
 import pandas as pd
@@ -184,8 +184,8 @@ def generate_invoices_report(
         params["created_at_from"] = created_at_from
 
     if created_at_to is not None:
-        clauses.append("created_at <= :created_at_to")
-        params["created_at_to"] = created_at_to
+        clauses.append("created_at < :created_at_before")
+        params["created_at_before"] = created_at_to + timedelta(days=1)
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
 
