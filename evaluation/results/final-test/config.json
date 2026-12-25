@@ -1,0 +1,11 @@
+{
+  "name": "final-test",
+  "dataset": "../invoices_generator/output",
+  "dataset_size": 200,
+  "variant": "production",
+  "prompt_sha256": "c0a4e4f29154",
+  "gpu": "NVIDIA L4",
+  "cost_per_hr": 0.69,
+  "server_build": "b13235-6790357d4",
+  "created_at": "2026-12-17T20:31:53"
+}
