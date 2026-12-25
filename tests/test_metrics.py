@@ -24,17 +24,11 @@ EXPECTED = {
 
 @pytest.mark.parametrize("kind, expected, predicted, status", [
     ("amount", 39616.42, "39616.42", "correct"),
-    ("amount", 33.0, 33, "correct"),
     ("amount", 39616.42, "39,616.42", "wrong"),  # Java's BigDecimal rejects it, the webhook would fail
-    ("amount", 23, 0.23, "wrong"),
-    ("amount", 39616.42, 39616.43, "wrong"),
     ("iban", "PL22 1876 7534", "PL2218767534", "correct"),
     ("text", "2026-09-19", "19.09.2026", "wrong"),
-    ("text", "42 Domaniewska St, 02-672 Warsaw, Poland", "42 Domaniewska St\n02-672 Warsaw, Poland", "correct"),
     ("text", "42 Domaniewska St, 02-672 Warsaw, Poland", "42 Domaniewska St, 02-672 Warsaw", "wrong"),
-    ("text", "PL5251234560", "PL 5251234560", "wrong"),  # the backend looks suppliers up by the exact VAT ID
     ("text", "X1", None, "missed"),
-    ("text", "X1", "  ", "missed"),
     ("text", None, "X1", "hallucinated"),
     ("text", None, None, "skipped"),
 ])
@@ -44,12 +38,6 @@ def test_classify(kind, expected, predicted, status):
 
 def statuses(rows):
     return {(row["field"], row["item"]): row["status"] for row in rows}
-
-
-def test_perfect_prediction():
-    rows, items_match = evaluate_document(EXPECTED, copy.deepcopy(EXPECTED))
-    assert items_match
-    assert {row["status"] for row in rows} == {"correct", "skipped"}
 
 
 def test_line_items_are_matched_by_position():

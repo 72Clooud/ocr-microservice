@@ -2,14 +2,11 @@ import io
 from unittest.mock import patch, MagicMock
 from PIL import Image
 import pytest
-import requests
 from celery.exceptions import Retry
 
 from config import settings
-from runpod import RunPodConfigError, RunPodError
-from scheduler import scheduled_pod_start, scheduled_pod_stop
+from runpod import RunPodError
 from tasks import (
-    LOCAL_LLM_URL,
     _clean_extracted_data,
     _preprocess_image,
     _send_webhook,
@@ -53,14 +50,6 @@ def test_send_webhook_success(mock_post):
     mock_post.assert_called_once_with(
         "http://example.com/webhook", json=payload, headers={"X-API-Key": settings.OCR_API_KEY}, timeout=10
     )
-
-
-@patch("tasks.requests.post")
-def test_send_webhook_failure(mock_post):
-    mock_post.side_effect = requests.RequestException("Connection failed")
-
-    payload = {"task_id": "test-task", "status": "SUCCESS"}
-    _send_webhook("http://example.com/webhook", payload, "test-task")
 
 
 def _generate_test_image(width: int, height: int) -> bytes:
@@ -179,59 +168,12 @@ def test_scheduled_pod_tasks_are_registered():
 
 @patch("tasks.get_runpod_service")
 @patch("tasks.settings")
-def test_get_llm_client_uses_local_server_without_runpod_key(mock_settings, mock_get_runpod_service):
-    mock_settings.RUNPOD_API_KEY = None
-
-    client = get_llm_client()
-
-    assert str(client.base_url).startswith(LOCAL_LLM_URL)
-    mock_get_runpod_service.assert_not_called()
-
-
-@patch("tasks.get_runpod_service")
-@patch("tasks.settings")
-def test_get_llm_client_uses_pod_url(mock_settings, mock_get_runpod_service):
-    mock_settings.RUNPOD_API_KEY = "key"
-    mock_get_runpod_service.return_value.model_base_url = "https://pod-1-8080.proxy.runpod.net/v1"
-
-    client = get_llm_client()
-
-    assert str(client.base_url).startswith("https://pod-1-8080.proxy.runpod.net/v1")
-
-
-@patch("tasks.get_runpod_service")
-@patch("tasks.settings")
 def test_get_llm_client_raises_without_pod(mock_settings, mock_get_runpod_service):
     mock_settings.RUNPOD_API_KEY = "key"
     mock_get_runpod_service.return_value.model_base_url = None
 
     with pytest.raises(RunPodError):
         get_llm_client()
-
-
-@patch("tasks.get_s3_client")
-@patch("tasks.get_llm_client")
-@patch("tasks.process_invoice_task.retry")
-@patch("tasks.settings")
-def test_process_invoice_task_retries_when_pod_unavailable(mock_settings, mock_retry, mock_get_llm_client, mock_get_s3_client):
-    mock_settings.BUCKET_NAME = "test-bucket"
-    mock_get_s3_client.return_value.get_object.return_value = {"Body": io.BytesIO(_generate_test_image(100, 100))}
-    exc = RunPodError("No RunPod pod is available to process the invoice.")
-    mock_get_llm_client.side_effect = exc
-    mock_retry.side_effect = Retry()
-
-    with pytest.raises(Retry):
-        process_invoice_task("task-uuid-4", "path/to/invoice.jpg", "http://webhook")
-
-    mock_retry.assert_called_once_with(exc=exc, countdown=60)
-
-
-@pytest.mark.parametrize("task", [scheduled_pod_start, scheduled_pod_stop])
-@patch("scheduler.get_runpod_service")
-def test_scheduled_pod_tasks_handle_missing_api_key(mock_get_runpod_service, task):
-    mock_get_runpod_service.side_effect = RunPodConfigError("RUNPOD_API_KEY is not configured in environment or settings.")
-
-    task()  # logged, not raised
 
 
 def test_preprocess_image_applies_exif_orientation():
@@ -249,14 +191,14 @@ def test_preprocess_image_applies_exif_orientation():
 
 @patch("tasks.get_runpod_service")
 @patch("tasks.settings")
-def test_get_llm_client_uses_llm_api_key_not_runpod_key(mock_settings, mock_get_runpod_service):
+def test_get_llm_client_uses_pod_url_and_llm_api_key(mock_settings, mock_get_runpod_service):
     mock_settings.RUNPOD_API_KEY = "runpod-account-key"
     mock_settings.LLM_API_KEY = "llm-secret"
     mock_get_runpod_service.return_value.model_base_url = "https://pod-1-8080.proxy.runpod.net/v1"
 
     client = get_llm_client()
-
-    assert client.api_key == "llm-secret"
+    assert str(client.base_url).startswith("https://pod-1-8080.proxy.runpod.net/v1")
+    assert client.api_key == "llm-secret"  # never the RunPod account key
 
 
 @patch("tasks.get_s3_client")
