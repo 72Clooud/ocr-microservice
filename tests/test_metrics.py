@@ -92,7 +92,7 @@ def test_document_rates_separate_field_sets_and_receipts(tmp_path):
             "file": f"{index}.jpg", "template": template, "expected": EXPECTED,
             "distortions": {"augmentations": ["apply_noise", "apply_blur"]}}), encoding="utf-8")
         records.append({"file": f"{index}.jpg", "ground_truth": f"{index}.json", "error_stage": None,
-                        "t_preprocess": 1, "t_inference": 2, "prediction": prediction})
+                        "t_preprocess": 1, "t_inference": 100 if index == 3 else 2, "prediction": prediction})
     (tmp_path / "predictions.jsonl").write_text("\n".join(map(json.dumps, records)), encoding="utf-8")
     (tmp_path / "config.json").write_text(json.dumps({
         "name": "run", "dataset": str(tmp_path), "dataset_size": 4, "prompt_sha256": "x", "gpu": "L4",
@@ -107,3 +107,4 @@ def test_document_rates_separate_field_sets_and_receipts(tmp_path):
     assert everything["accounting"] == 0.75
     assert summary["fields"]["line_items.quantity"]["accuracy"] == 1  # the receipt is not counted
     assert summary["groups"]["augmentation_count"][2]["documents"] == 3
+    assert summary["speed"]["documents_per_hour"] == 1200  # one stalled document does not change it

@@ -179,7 +179,8 @@ def compute(run_dir: Path) -> dict:
         "inference": timed.t_inference,
         "total": timed.t_preprocess + timed.t_inference,
     }).astype(float)
-    mean_total = seconds.total.mean()
+    # The median is not distorted by a single stalled document, e.g. when the evaluating computer sleeps.
+    median_total = seconds.total.median()
 
     summary = {
         "run": {key: config[key] for key in ("name", "dataset_size", "prompt_sha256", "gpu", "cost_per_hr")}
@@ -190,8 +191,8 @@ def compute(run_dir: Path) -> dict:
         "groups": {column: group_table(docs, column).to_dict("index") for column in GROUPS},
         "speed": {
             "seconds": seconds.describe(percentiles=[0.5, 0.95]).T[["mean", "50%", "95%", "max"]].to_dict("index"),
-            "documents_per_hour": 3600 / mean_total,
-            "usd_per_1000_documents": mean_total / 3600 * config["cost_per_hr"] * 1000,
+            "documents_per_hour": 3600 / median_total,
+            "usd_per_1000_documents": median_total / 3600 * config["cost_per_hr"] * 1000,
         },
     }
 
@@ -249,7 +250,7 @@ def render_markdown(summary: dict, counts: pd.DataFrame, docs: pd.DataFrame) -> 
     seconds.columns = ["Średnia [s]", "p50 [s]", "p95 [s]", "Maks. [s]"]
     sections.append(
         "## Szybkość i koszt\n\n" + seconds.to_markdown() + "\n\n"
-        f"Przepustowość: {speed['documents_per_hour']:.0f} dokumentów/h, "
+        f"Przy medianie czasu: przepustowość {speed['documents_per_hour']:.0f} dokumentów/h, "
         f"koszt 1000 dokumentów: {speed['usd_per_1000_documents']:.2f} $"
     )
     return "\n\n".join(sections) + "\n"
